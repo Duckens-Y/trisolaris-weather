@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b111e">
+  <title>三体星气温</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: #f0f5ff;
+      background: #0b111e;
+      --muted: #aebdd1;
+      --ice: #b5d9fc;
+      --line: #29394f;
+      --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(ellipse at 77% 0%, #1c3048 0%, transparent 48rem), #0b111e;
+    }
+    main { position: relative; width: min(100% - 3rem, 54rem); margin: auto; padding: 3.25rem 0 2.5rem; }
+    .weather-effect { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+    .weather-effect::before { content: ""; position: absolute; inset: 0; }
+    .weather-effect[data-effect="rain"]::before {
+      background: radial-gradient(ellipse at 65% 0%, #5285b944, transparent 75%);
+    }
+    .weather-effect[data-effect="fog"]::before {
+      background: linear-gradient(0deg, #84b7e44d, transparent 78%);
+    }
+    .weather-effect[data-effect="jet"]::before {
+      background: radial-gradient(ellipse at 65% 100%, #5fc4ec40, transparent 63%);
+    }
+    .weather-effect span {
+      position: absolute;
+      top: -4rem;
+      left: var(--left);
+      width: var(--size);
+      height: var(--size);
+      background: #e1f3ff;
+      opacity: .8;
+      border-radius: 50%;
+      animation: fall var(--life) linear infinite;
+      animation-delay: calc(var(--life) * var(--phase));
+    }
+    .weather-effect[data-effect="frost"] span:nth-child(4n) { background: transparent; }
+    .weather-effect[data-effect="frost"] span:nth-child(4n)::after {
+      content: "❄";
+      color: #e1f3ff;
+      font: calc(10px + var(--size) * 1.7)/1 system-ui;
+      text-shadow: 0 0 9px #a4d6ff;
+    }
+    .weather-effect[data-effect="ice"] span {
+      width: calc(var(--size) * 1.6);
+      height: calc(var(--size) * 2.4);
+      clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+      background: linear-gradient(135deg, #fff, #87d5ff 55%, #4c91db);
+    }
+    .weather-effect[data-effect="rain"] span {
+      width: 2px;
+      height: calc(20px + var(--size) * 5);
+      background: linear-gradient(transparent, #c1e7ff 94%);
+      animation-name: rain;
+      animation-duration: calc(var(--life) / 10);
+      animation-delay: calc(var(--life) * var(--phase) / 10);
+    }
+    .weather-effect[data-effect="jet"] span {
+      top: auto;
+      bottom: -2rem;
+      left: calc(30% + var(--left) * .48);
+      width: calc(var(--size) * 9);
+      height: calc(var(--size) * 17);
+      background: radial-gradient(ellipse, #e1f6ffee, #8ad6ff66 45%, transparent 72%);
+      animation-name: rise;
+    }
+    .weather-effect[data-effect="fog"] span {
+      top: calc(14% + var(--left) * .75);
+      left: -78vw;
+      width: 80vw;
+      height: calc(3rem + var(--size) * 20);
+      background: radial-gradient(ellipse, #c6e0ffa6, #99c2eb42 48%, transparent 72%);
+      animation-name: drift;
+      animation-duration: calc(var(--life) * 2);
+      animation-delay: calc(var(--life) * var(--phase) * 2);
+    }
+    .weather-effect[data-effect="fog"] span:nth-child(n+11),
+    .weather-effect[data-effect="jet"] span:nth-child(n+19),
+    .weather-effect[data-effect="calm"] { display: none; }
+    .weather-effect[data-paused] span { animation-play-state: paused; }
+    @keyframes fall {
+      from { transform: translate3d(-2rem, 0, 0) rotate(0); }
+      50% { transform: translate3d(2rem, 50vh, 0) rotate(95deg); }
+      to { transform: translate3d(-1rem, calc(100vh + 5rem), 0) rotate(185deg); }
+    }
+    @keyframes rain {
+      from { transform: translate3d(3rem, 0, 0) rotate(15deg); }
+      to { transform: translate3d(-9rem, calc(100vh + 5rem), 0) rotate(15deg); }
+    }
+    @keyframes rise {
+      from { transform: translate3d(0, 0, 0) scale(.45); opacity: .95; }
+      48% { opacity: .58; }
+      to { transform: translate3d(4rem, -96vh, 0) scale(3.3); opacity: 0; }
+    }
+    @keyframes drift { to { transform: translate3d(183vw, -3rem, 0); } }
+    @media (prefers-reduced-motion: reduce) {
+      .weather-effect, #motion-toggle { display: none; }
+    }
+    h1, h2, p { margin: 0; }
+    .hero { display: grid; grid-template-columns: 1fr 15rem; gap: 2rem; align-items: start; }
+    .system { color: var(--ice); font-size: .875rem; letter-spacing: .16em; }
+    h1 { margin-top: .45rem; font-size: 2.25rem; letter-spacing: .04em; }
+    .temperature {
+      display: flex;
+      align-items: flex-start;
+      font-size: clamp(6.5rem, 16vw, 11rem);
+      font-weight: 240;
+      letter-spacing: -.09em;
+      line-height: 1;
+      margin: 1rem 0 .55rem -.07em;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .unit { font-size: .28em; letter-spacing: -.09em; margin: .22em 0 0 .45em; color: var(--ice); }
+    .condition { color: #d7e4f6; line-height: 1.6; }
+    .measurements { display: flex; gap: .55rem; flex-wrap: wrap; margin-top: 1.1rem; }
+    .measurements span {
+      background: #141f30;
+      border: 1px solid var(--line);
+      border-radius: .45rem;
+      padding: .48rem .7rem;
+      color: var(--muted);
+      font-size: .875rem;
+    }
+    .measurements strong { color: #e6efff; font-weight: 550; }
+    .earth {
+      display: grid;
+      gap: .5rem;
+      background: #101a29;
+      border: 1px solid var(--line);
+      border-top: 2px solid #79a8d4;
+      border-radius: .75rem;
+      padding: 1.15rem;
+    }
+    .earth h2 { color: var(--ice); font-size: .875rem; font-weight: 600; letter-spacing: .12em; }
+    .clock { font: 400 clamp(1.7rem, 4vw, 2.2rem)/1.15 var(--mono); letter-spacing: -.04em; }
+    .date { color: #dfebfd; font-size: .875rem; }
+    .timezone { color: var(--muted); font-size: .8125rem; overflow-wrap: anywhere; }
+    .forecast {
+      margin-top: 2.25rem;
+      border: 1px solid var(--line);
+      border-radius: .9rem;
+      background: #101a29e6;
+      padding: 1.35rem 1.5rem 1rem;
+    }
+    .forecast h2 { font-size: 1.15rem; font-weight: 650; margin-bottom: .65rem; }
+    .preview-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .25rem .75rem; margin-bottom: .6rem; }
+    #preview-status { color: var(--muted); font-size: .875rem; }
+    #motion-toggle {
+      border: 1px solid var(--line);
+      border-radius: .35rem;
+      padding: .45rem .6rem;
+      background: transparent;
+      color: var(--ice);
+      font: inherit;
+      font-size: .875rem;
+      cursor: pointer;
+    }
+    .forecast-list { margin: 0; padding: 0; list-style: none; }
+    .forecast-list li { border-top: 1px solid var(--line); }
+    .forecast-row {
+      display: grid;
+      grid-template-columns: 8rem 1.5rem minmax(5rem, 1fr) minmax(9.5rem, 14rem);
+      gap: .8rem;
+      align-items: center;
+      min-height: 3.35rem;
+      width: 100%;
+      border: 0;
+      border-radius: .35rem;
+      padding: 0 .32rem;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      font-size: .9375rem;
+      text-align: start;
+      cursor: pointer;
+    }
+    #motion-toggle:hover, .forecast-row:hover { background: #192a40; }
+    .forecast-row[aria-pressed="true"] { background: #20334d; }
+    .day { display: flex; align-items: baseline; gap: .6rem; white-space: nowrap; }
+    .day time { color: var(--muted); font: .8125rem var(--mono); }
+    .weather { color: #d9e5f7; }
+    .symbol { color: var(--ice); font: 1.3rem/1 system-ui; text-align: center; }
+    .range {
+      display: grid;
+      grid-template-columns: auto minmax(1rem, 1fr) auto;
+      gap: .6rem;
+      align-items: center;
+      font: .875rem var(--mono);
+      white-space: nowrap;
+    }
+    .low { color: var(--muted); }
+    .track { height: .28rem; border-radius: 1rem; background: #263951; position: relative; }
+    .track::before {
+      content: "";
+      position: absolute;
+      left: var(--start);
+      width: var(--width);
+      height: 100%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, #84b2e0, #cde8ff);
+    }
+    details { border-top: 1px solid var(--line); }
+    summary {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: .6rem;
+      min-height: 2.75rem;
+      margin-top: .8rem;
+      padding: .5rem;
+      background: #192a40;
+      border-radius: .4rem;
+      color: #e0edff;
+      cursor: pointer;
+      font-size: .875rem;
+      list-style: none;
+    }
+    summary::-webkit-details-marker { display: none; }
+    summary:hover { background: #223850; }
+    :is(summary, button):focus-visible { outline: 2px solid var(--ice); outline-offset: -2px; }
+    summary::after { content: "+"; color: var(--ice); font: 1rem var(--mono); }
+    details[open] summary::after { content: "−"; }
+    details[open] summary { margin-bottom: .8rem; }
+    details:not([open]) .collapse-label, details[open] .expand-label { display: none; }
+    footer { margin-top: 1rem; color: var(--muted); font-size: .8125rem; text-align: right; }
+    @media (max-width: 40rem) {
+      main { width: min(100% - 2rem, 31rem); padding-top: 1.7rem; }
+      .hero { grid-template-columns: 1fr; gap: 1.35rem; }
+      h1 { font-size: 1.8rem; }
+      .temperature { font-size: clamp(4rem, 18vw, 7rem); margin-top: .85rem; }
+      .earth { grid-template-columns: 1fr auto; align-items: center; gap: .4rem .65rem; }
+      .earth h2 { grid-column: 1; grid-row: 1; }
+      .clock { grid-column: 2; grid-row: 1 / span 2; }
+      .date { grid-column: 1; grid-row: 2; }
+      .timezone { grid-column: 1 / -1; grid-row: 3; }
+      .forecast { margin-top: 1.35rem; padding: 1rem .8rem .8rem; }
+      .forecast-row { grid-template-columns: 2.6rem 1.15rem minmax(0, 1fr) minmax(7.5rem, 8.2rem); gap: .35rem; }
+      .day { flex-direction: column; gap: .18rem; }
+      .weather { font-size: .875rem; }
+      .range { gap: .28rem; font-size: .8125rem; }
+    }
+    @media (max-width: 22rem) {
+      main { width: calc(100% - 1.5rem); }
+      .forecast-row { grid-template-columns: 2.4rem 1rem minmax(0, 1fr) 6.7rem; gap: .25rem; }
+      .forecast .range { grid-template-columns: auto 1fr auto; }
+    }
+  </style>
+</head>
+<body>
+  <div id="weather-effect" class="weather-effect" aria-hidden="true"></div>
+  <main>
+    <section class="hero" aria-labelledby="planet">
+      <div>
+        <p class="system">三体星系</p>
+        <h1 id="planet">三体星</h1>
+        <p class="temperature"><span id="current-temperature">−235.0</span><span class="unit">°C</span></p>
+        <p class="condition">极寒 · 稀薄氮气大气 · 局部疑似氮气喷流</p>
+        <p class="measurements">
+          <span>地表温度约 <strong id="kelvin-temperature">38 K</strong></span>
+          <span>南风 <strong>1 米/秒</strong></span>
+        </p>
+      </div>
+      <section class="earth" aria-labelledby="earth-title">
+        <h2 id="earth-title">地球时间</h2>
+        <time id="earth-clock" class="clock"></time>
+        <time id="earth-date" class="date"></time>
+        <p id="earth-zone" class="timezone"></p>
+      </section>
+    </section>
+
+    <section class="forecast" aria-labelledby="forecast-title">
+      <h2 id="forecast-title">天气预报</h2>
+      <div class="preview-controls">
+        <p id="preview-status" role="status"></p>
+        <button id="motion-toggle" type="button">暂停动画</button>
+      </div>
+      <ul id="short-forecast" class="forecast-list" aria-label="未来三天"></ul>
+      <details>
+        <summary><span class="expand-label">查看 15 日天气</span><span class="collapse-label">收起 15 日天气</span></summary>
+        <ul id="extended-forecast" class="forecast-list" aria-label="第 4 至 15 天"></ul>
+      </details>
+    </section>
+    <footer>三体星天气为虚构设定</footer>
+  </main>
+  <script>
+    const weatherTypes = {
+      frost: { label: "氮霜覆盖", symbol: "❄" },
+      jet: { label: "局部喷流", symbol: "≋" },
+      fog: { label: "氮雾低垂", symbol: "≡" },
+      ice: { label: "冰晶飘落", symbol: "◇" },
+      rain: { label: "极寒细雨", symbol: "⋮" },
+      calm: { label: "极寒静稳", symbol: "○" }
+    };
+
+    const forecast = [
+      ["frost", -237, -233],
+      ["jet", -236, -234],
+      ["frost", -237, -234],
+      ["rain", -242, -237],
+      ["ice", -248, -242],
+      ["calm", -254, -249],
+      ["frost", -257, -251],
+      ["jet", -246, -238],
+      ["ice", -252, -245],
+      ["fog", -259, -253],
+      ["calm", -264, -258],
+      ["frost", -268, -263],
+      ["ice", -269, -265],
+      ["jet", -260, -252],
+      ["fog", -253, -247]
+    ];
+
+    const deviceTimeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const weekdayFormat = new Intl.DateTimeFormat("zh-CN", { weekday: "short", timeZone: "UTC" });
+    const clock = document.getElementById("earth-clock");
+    const earthDate = document.getElementById("earth-date");
+    const earthZone = document.getElementById("earth-zone");
+    const currentTemperature = document.getElementById("current-temperature");
+    const kelvinTemperature = document.getElementById("kelvin-temperature");
+    const shortForecast = document.getElementById("short-forecast");
+    const extendedForecast = document.getElementById("extended-forecast");
+    const weatherEffect = document.getElementById("weather-effect");
+    const previewStatus = document.getElementById("preview-status");
+    const motionToggle = document.getElementById("motion-toggle");
+    const lowest = Math.min(...forecast.map(([, low]) => low));
+    const highest = Math.max(...forecast.map(([, , high]) => high));
+    let shownDay;
+    let selectedForecast;
+    let earthTime = createEarthTime(deviceTimeZone, "设备时区");
+
+    for (let index = 0; index < 52; index++) {
+      const particle = document.createElement("span");
+      particle.style.setProperty("--left", `${(index * 37 + 5) % 109}%`);
+      particle.style.setProperty("--size", `${2 + (index % 7)}px`);
+      particle.style.setProperty("--life", `${6 + (index % 7)}s`);
+      particle.style.setProperty("--phase", `${-((index * 23) % 53) / 53}`);
+      weatherEffect.append(particle);
+    }
+
+    motionToggle.addEventListener("click", () => {
+      const paused = weatherEffect.toggleAttribute("data-paused");
+      motionToggle.textContent = paused ? "播放动画" : "暂停动画";
+    });
+
+    function previewWeather(button, type, dayLabel) {
+      selectedForecast?.setAttribute("aria-pressed", "false");
+      selectedForecast = button;
+      button.setAttribute("aria-pressed", "true");
+      weatherEffect.dataset.effect = type;
+      previewStatus.textContent = `天气特效 · ${dayLabel} ${weatherTypes[type].label}`;
+    }
+
+    function createEarthTime(timeZone, source) {
+      return {
+        timeZone,
+        source,
+        clock: new Intl.DateTimeFormat("zh-CN", {
+          timeZone, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+        }),
+        date: new Intl.DateTimeFormat("zh-CN", { timeZone, dateStyle: "full" }),
+        calendarDay: new Intl.DateTimeFormat("en-CA", {
+          timeZone, year: "numeric", month: "2-digit", day: "2-digit"
+        }),
+        offset: new Intl.DateTimeFormat("en", { timeZone, timeZoneName: "shortOffset" })
+      };
+    }
+
+    function renderForecast(firstDateKey) {
+      shortForecast.replaceChildren();
+      extendedForecast.replaceChildren();
+      // Use UTC for calendar arithmetic so daylight saving never skips or repeats a date.
+      const firstDay = new Date(`${firstDateKey}T00:00:00Z`);
+
+      forecast.forEach(([type, low, high], offset) => {
+        const day = new Date(firstDay);
+        day.setUTCDate(day.getUTCDate() + offset);
+        const dateKey = day.toISOString().slice(0, 10);
+        const label = ["今天", "明天"][offset] ?? weekdayFormat.format(day);
+        const { label: weather, symbol } = weatherTypes[type];
+        const start = (low - lowest) / (highest - lowest) * 100;
+        const width = (high - low) / (highest - lowest) * 100;
+        const row = document.createElement("li");
+        const button = document.createElement("button");
+        const shortDate = dateKey.slice(5).replace("-", "/");
+        button.className = "forecast-row";
+        button.type = "button";
+        button.setAttribute("aria-pressed", "false");
+        button.innerHTML = `
+          <span class="day"><span>${label}</span><time datetime="${dateKey}">${shortDate}</time></span>
+          <span class="symbol" aria-hidden="true">${symbol}</span>
+          <span class="weather">${weather}</span>
+          <span class="range" role="img" aria-label="最低 ${low} 摄氏度，最高 ${high} 摄氏度">
+            <span class="low">−${-low}°</span>
+            <span class="track" style="--start: ${start}%; --width: ${width}%"></span>
+            <span>−${-high}°</span>
+          </span>`;
+        button.addEventListener("click", () => previewWeather(button, type, `${label} ${shortDate}`));
+        row.append(button);
+        (offset < 3 ? shortForecast : extendedForecast).append(row);
+        if (offset === 0) previewWeather(button, type, label);
+      });
+    }
+
+    function updateEarthTime() {
+      const now = new Date();
+      const [, todayLow, todayHigh] = forecast[0];
+      const cycle = now.getTime() % 60000 / 60000;
+      const celsius = todayLow + (todayHigh - todayLow) * (1 + Math.sin(cycle * 2 * Math.PI)) / 2;
+      currentTemperature.textContent = celsius.toFixed(1).replace("-", "−");
+      kelvinTemperature.textContent = `${Math.round(celsius + 273.15)} K`;
+
+      const parts = earthTime.calendarDay.formatToParts(now);
+      const dateKey = ["year", "month", "day"].map(part => parts.find(({ type }) => type === part).value).join("-");
+      const localTime = earthTime.clock.format(now);
+      clock.textContent = localTime;
+      clock.dateTime = localTime;
+
+      if (dateKey !== shownDay) {
+        shownDay = dateKey;
+        earthDate.textContent = earthTime.date.format(now);
+        earthDate.dateTime = dateKey;
+        renderForecast(dateKey);
+      }
+
+      const offset = earthTime.offset.formatToParts(now).find(({ type }) => type === "timeZoneName").value;
+      const zoneLabel = `${earthTime.timeZone} · ${offset.replace("GMT", "UTC")} · ${earthTime.source}`;
+      if (earthZone.textContent !== zoneLabel) earthZone.textContent = zoneLabel;
+    }
+
+    async function resolveIpTimeZone() {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 3500);
+      try {
+        const response = await fetch("https://api.ip.sb/geoip", {
+          cache: "no-store",
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
+          signal: controller.signal
+        });
+        if (!response.ok) return;
+
+        const { timezone } = await response.json();
+        if (typeof timezone !== "string" || !timezone.trim()) return;
+        earthTime = createEarthTime(timezone.trim(), "IP 定位");
+        updateEarthTime();
+      } catch {
+        // Network failures and invalid time zones leave the device clock active.
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    }
+
+    updateEarthTime();
+    resolveIpTimeZone();
+    window.setInterval(updateEarthTime, 1000);
+    document.addEventListener("visibilitychange", updateEarthTime);
+  </script>
+</body>
+</html>
